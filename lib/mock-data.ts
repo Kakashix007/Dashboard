@@ -561,6 +561,7 @@ export const personaLabels: Record<Persona, string> = {
   "executive-performance": "Performance Executive",
   "parent-exigeant": "Parent Exigeant",
   "senior-actif": "Senior Actif",
+  "anxiety-emotional": "Anxiété / Émotions",
 }
 
 export const phaseLabels: Record<string, string> = {
@@ -572,7 +573,7 @@ export const phaseLabels: Record<string, string> = {
   "completed": "Programme Terminé",
 }
 
-export const cityMetrics = [
+export const cityMetrics: CityMetrics[] = [
   {
     city: "casablanca" as City,
     totalPatients: 18,

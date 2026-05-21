@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { X, Play, Pause, ExternalLink, Check, XCircle } from 'lucide-react'
+import { X, Play, Pause, ExternalLink, Check, XCircle, Clock } from 'lucide-react'
 import type { ApprovalRequest } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

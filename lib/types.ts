@@ -13,6 +13,7 @@ export type Persona =
   | "executive-performance" 
   | "parent-exigeant" 
   | "senior-actif"
+  | "anxiety-emotional"
 
 export type City = 
   | "casablanca" 

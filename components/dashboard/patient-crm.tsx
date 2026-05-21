@@ -21,13 +21,14 @@ import { PatientCard } from "./patient-card"
 import type { Patient, TreatmentPhase, City, Persona } from "@/lib/types"
 import { patients as mockPatients, cityLabels, personaLabels, phaseLabels } from "@/lib/mock-data"
 
-const phases: TreatmentPhase[] = ["new-lead", "discovery-consult", "session-1", "active-program", "completed"]
+const phases: TreatmentPhase[] = ["new-lead", "discovery-consult", "session-1", "active-program", "brain-boost", "completed"]
 
 const phaseIcons: Record<TreatmentPhase, React.ReactNode> = {
   "new-lead": <UserPlus className="h-4 w-4" />,
   "discovery-consult": <ClipboardList className="h-4 w-4" />,
   "session-1": <Zap className="h-4 w-4" />,
   "active-program": <Users className="h-4 w-4" />,
+  "brain-boost": <Zap className="h-4 w-4 text-gold" />,
   "completed": <CheckCircle2 className="h-4 w-4" />,
 }
 
@@ -36,6 +37,7 @@ const phaseColors: Record<TreatmentPhase, string> = {
   "discovery-consult": "bg-info/20 border-info/40 text-info",
   "session-1": "bg-purple-100 border-purple-300 text-purple-800",
   "active-program": "bg-success/20 border-success/40 text-success",
+  "brain-boost": "bg-amber-100 border-amber-300 text-amber-900 dark:bg-amber-950/20 dark:border-amber-900/40 dark:text-amber-300",
   "completed": "bg-muted border-border text-muted-foreground",
 }
 
@@ -129,7 +131,7 @@ export function PatientCRM() {
       </Card>
 
       {/* Kanban Board */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {phases.map(phase => (
           <div 
             key={phase}

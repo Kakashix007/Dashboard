@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { useToast } from '@/components/ui/use-toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -33,7 +34,9 @@ import {
   UserPlus,
   Edit,
   Activity,
-  CalendarDays
+  CalendarDays,
+  Send,
+  CalendarRange
 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog'
 import type { Patient, City, PaymentRecord, ExpenseRecord, Pack, PackSession } from '@/lib/types'
@@ -288,10 +291,18 @@ interface AccueilViewProps {
 }
 
 export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: AccueilViewProps) {
+  const { toast } = useToast()
   const [payments, setPayments] = useState<PaymentRecord[]>(mockPayments)
   const [expenses, setExpenses] = useState<ExpenseRecord[]>(mockExpenses)
   const [cityFilter, setCityFilter] = useState<string>('all')
   const [activeTab, setActiveTab] = useState('planning')
+
+  // Fiche Renseignement tracking
+  const [ficheSentPatients, setFicheSentPatients] = useState<Set<string>>(new Set())
+
+  // KPI Date Range Filter
+  const [kpiDateFrom, setKpiDateFrom] = useState('')
+  const [kpiDateTo, setKpiDateTo] = useState('')
 
   // Packs State
   const [packs, setPacks] = useState<Pack[]>(mockPacks)
@@ -339,6 +350,34 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
   const [inlineSearchQuery, setInlineSearchQuery] = useState('')
   const [roomsSearchQuery, setRoomsSearchQuery] = useState('')
 
+  // Handle Sending Fiche de Renseignement
+  const handleSendFiche = (patient: Patient) => {
+    // Mark as sent
+    setFicheSentPatients(prev => new Set(prev).add(patient.id))
+
+    // Add WhatsApp message to patient record
+    const updatedPatient: Patient = {
+      ...patient,
+      whatsappHistory: [
+        ...patient.whatsappHistory,
+        {
+          id: `w-fiche-${Date.now()}`,
+          content: `📋 Bonjour ${patient.name}, veuillez remplir votre Fiche de Renseignement médicale via ce lien sécurisé : https://infc.ma/fiche/${patient.id}`,
+          sender: 'staff',
+          timestamp: new Date().toISOString(),
+          language: 'fr'
+        }
+      ]
+    }
+    onUpdatePatient(updatedPatient)
+
+    // Show success toast
+    toast({
+      title: '📋 Fiche de Renseignement envoyée',
+      description: `La fiche a été envoyée par WhatsApp à ${patient.name}.`,
+    })
+  }
+
   const handleSelectPatientFromSearch = (patientId: string) => {
     if (searchContext === 'pack') {
       setSelectedPatientId(patientId)
@@ -375,8 +414,9 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
       return { number: idx + 1, date: '', status: 'no-appointment' }
     })
 
+    const patientId = `p-${Date.now()}`
     const newPatient: Patient = {
-      id: `p-${Date.now()}`,
+      id: patientId,
       name: newPatientName,
       email: newPatientEmail || `${newPatientName.toLowerCase().replace(/\s+/g, '')}@email.com`,
       phone: newPatientPhone || '+212 6 00 00 00 00',
@@ -386,7 +426,8 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
       treatmentPhase: 'active-program',
       aiSummary: `Nouveau patient inscrit au programme. Option sélectionnée : ${selectedPack?.name || 'Pack personnalisé'}.`,
       whatsappHistory: [
-        { id: `w-${Date.now()}`, content: `Bonjour, bienvenue à l'INFC. Votre programme ${selectedPack?.name} a été créé.`, sender: 'staff', timestamp: new Date().toISOString(), language: 'fr' }
+        { id: `w-${Date.now()}`, content: `Bonjour, bienvenue à l'INFC. Votre programme ${selectedPack?.name} a été créé.`, sender: 'staff', timestamp: new Date().toISOString(), language: 'fr' },
+        { id: `w-fiche-${Date.now()}`, content: `📋 Bonjour ${newPatientName}, veuillez remplir votre Fiche de Renseignement médicale via ce lien sécurisé : https://infc.ma/fiche/${patientId}`, sender: 'staff', timestamp: new Date().toISOString(), language: 'fr' }
       ],
       cndpConsent: { dataProcessing: true, healthDataCollection: true, automatedCommunication: true, consentDate: new Date().toISOString().split('T')[0] },
       leadScore: 80,
@@ -411,6 +452,13 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
     if (onAddPatient) {
       onAddPatient(newPatient)
     }
+
+    // Auto-send Fiche de Renseignement
+    setFicheSentPatients(prev => new Set(prev).add(newPatient.id))
+    toast({
+      title: '✅ Patient inscrit & Fiche envoyée',
+      description: `${newPatientName} a été inscrit avec succès. La Fiche de Renseignement a été envoyée par WhatsApp.`,
+    })
     
     // Select this patient
     setSelectedPatientId(newPatient.id)
@@ -610,9 +658,19 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
   const [expCenter, setExpCenter] = useState<City>('casablanca')
   const [expDescription, setExpDescription] = useState('')
 
-  // Filter payments/expenses
-  const filteredPayments = payments.filter(p => cityFilter === 'all' || p.center === cityFilter)
-  const filteredExpenses = expenses.filter(e => cityFilter === 'all' || e.center === cityFilter)
+  // Filter payments/expenses by city and date range
+  const filteredPayments = payments.filter(p => {
+    if (cityFilter !== 'all' && p.center !== cityFilter) return false
+    if (kpiDateFrom && p.date < kpiDateFrom) return false
+    if (kpiDateTo && p.date > kpiDateTo) return false
+    return true
+  })
+  const filteredExpenses = expenses.filter(e => {
+    if (cityFilter !== 'all' && e.center !== cityFilter) return false
+    if (kpiDateFrom && e.date < kpiDateFrom) return false
+    if (kpiDateTo && e.date > kpiDateTo) return false
+    return true
+  })
 
   // Calculations
   const totalRevenue = filteredPayments
@@ -1261,7 +1319,7 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
                         <div className="flex items-center gap-2">
                           <div className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900/40 rounded-lg px-3 py-1 text-xs font-bold animate-pulse">
                             <Activity className="h-3.5 w-3.5 animate-spin" style={{ animationDuration: '6s' }} />
-                            SÉANCE N°{selectedPatientForPack.packSessionsCompleted + 1} EN TRAITEMENT
+                            SÉANCE N°{(selectedPatientForPack.packSessionsCompleted || 0) + 1} EN TRAITEMENT
                           </div>
                         </div>
                       </div>
@@ -1397,23 +1455,66 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-3 pb-3 text-xs">
-                        <div className="p-3 bg-muted/40 rounded-lg border border-border/40 space-y-2">
-                          <div className="flex justify-between items-center font-bold">
-                            <span className="text-navy dark:text-white">Observations Praticien (Dernière Séance)</span>
-                            <span className="text-muted-foreground text-[10px]">Modifié le 17/05</span>
+                        {selectedPatientForPack.intakeData ? (
+                          /* Fiche is FILLED — show observations */
+                          <>
+                            <div className="p-3 bg-muted/40 rounded-lg border border-border/40 space-y-2">
+                              <div className="flex justify-between items-center font-bold">
+                                <span className="text-navy dark:text-white">Observations Praticien (Dernière Séance)</span>
+                                <span className="text-muted-foreground text-[10px]">Modifié le 17/05</span>
+                              </div>
+                              <p className="text-slate-600 dark:text-slate-400 italic text-[11px] leading-relaxed">
+                                &ldquo;Le patient démontre une bien meilleure attention lors des exercices de focalisation. Le sommeil s&apos;est stabilisé à 8 heures par nuit. Diminution nette de la réactivité émotionnelle.&rdquo;
+                              </p>
+                            </div>
+                            
+                            <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1">
+                              <span className="flex items-center gap-1">
+                                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+                                Fiches signées & synchronisées
+                              </span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">Format digital INFC</span>
+                            </div>
+                          </>
+                        ) : ficheSentPatients.has(selectedPatientForPack.id) ? (
+                          /* Fiche was SENT but not yet filled */
+                          <div className="p-4 bg-amber-50/60 dark:bg-amber-950/10 rounded-lg border border-amber-200 dark:border-amber-900/40 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <Clock className="h-4 w-4 text-amber-500 animate-pulse" />
+                              <span className="font-bold text-amber-700 dark:text-amber-400">Fiche envoyée — En attente de réponse</span>
+                            </div>
+                            <p className="text-[11px] text-amber-600 dark:text-amber-400/80 leading-relaxed">
+                              La Fiche de Renseignement a été envoyée par WhatsApp à {selectedPatientForPack.name}. Le patient n&apos;a pas encore rempli le formulaire.
+                            </p>
+                            <Button 
+                              onClick={() => handleSendFiche(selectedPatientForPack)}
+                              variant="outline"
+                              className="w-full border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/30 font-semibold text-[11px] h-8 flex items-center gap-1.5"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              Renvoyer la Fiche
+                            </Button>
                           </div>
-                          <p className="text-slate-600 dark:text-slate-400 italic text-[11px] leading-relaxed">
-                            &ldquo;Le patient démontre une bien meilleure attention lors des exercices de focalisation. Le sommeil s&apos;est stabilisé à 8 heures par nuit. Diminution nette de la réactivité émotionnelle.&rdquo;
-                          </p>
-                        </div>
-                        
-                        <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1">
-                          <span className="flex items-center gap-1">
-                            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                            Fiches signées & synchronisées
-                          </span>
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">Format digital INFC</span>
-                        </div>
+                        ) : (
+                          /* Fiche NOT sent and NOT filled */
+                          <div className="p-4 bg-red-50/60 dark:bg-red-950/10 rounded-lg border border-red-200 dark:border-red-900/40 space-y-3">
+                            <div className="flex items-center gap-2">
+                              <AlertCircle className="h-4 w-4 text-red-500" />
+                              <span className="font-bold text-red-700 dark:text-red-400">Fiche de Renseignement non remplie</span>
+                            </div>
+                            <p className="text-[11px] text-red-600 dark:text-red-400/80 leading-relaxed">
+                              Le patient n&apos;a pas encore rempli sa Fiche de Renseignement médicale. Envoyez-la par WhatsApp pour qu&apos;il puisse la compléter depuis son téléphone.
+                            </p>
+                            <Button 
+                              onClick={() => handleSendFiche(selectedPatientForPack)}
+                              className="w-full bg-gold hover:bg-gold-dark text-navy font-bold text-[11px] h-9 flex items-center gap-1.5 shadow-sm animate-pulse"
+                              style={{ animationDuration: '2s' }}
+                            >
+                              <Send className="h-4 w-4" />
+                              Envoyer la Fiche de Renseignement
+                            </Button>
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
 
@@ -1570,6 +1671,51 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
         {/* TAB 2: Suivi des Paiements */}
         <TabsContent value="facturation" className="space-y-6">
           
+          {/* Date Range Filter */}
+          <div className="flex flex-wrap items-center gap-3 bg-muted/40 p-3 rounded-xl border border-border/80 shadow-sm">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-navy dark:text-white uppercase tracking-wider">
+              <CalendarRange className="h-4 w-4 text-gold" />
+              Période d&apos;analyse :
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <Label className="text-[10px] text-muted-foreground font-semibold">Du</Label>
+                <Input
+                  type="date"
+                  value={kpiDateFrom}
+                  onChange={(e) => setKpiDateFrom(e.target.value)}
+                  className="h-8 text-xs bg-background w-[145px] border-border/60"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Label className="text-[10px] text-muted-foreground font-semibold">Au</Label>
+                <Input
+                  type="date"
+                  value={kpiDateTo}
+                  onChange={(e) => setKpiDateTo(e.target.value)}
+                  className="h-8 text-xs bg-background w-[145px] border-border/60"
+                />
+              </div>
+              {(kpiDateFrom || kpiDateTo) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { setKpiDateFrom(''); setKpiDateTo('') }}
+                  className="h-8 text-[10px] text-muted-foreground hover:text-red-500 px-2"
+                >
+                  <XCircle className="h-3.5 w-3.5 mr-1" />
+                  Réinitialiser
+                </Button>
+              )}
+            </div>
+            {(kpiDateFrom || kpiDateTo) && (
+              <Badge className="bg-gold/10 text-gold-dark border border-gold/20 text-[10px] font-semibold ml-auto">
+                <Calendar className="h-3 w-3 mr-1" />
+                {kpiDateFrom || '...'} → {kpiDateTo || '...'}
+              </Badge>
+            )}
+          </div>
+
           {/* Financial summary metrics */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <Card className="border-border/50">
@@ -1755,6 +1901,51 @@ export function AccueilView({ patientsList, onUpdatePatient, onAddPatient }: Acc
         {/* TAB 3: Gestion des Dépenses Cabinet */}
         <TabsContent value="depenses" className="space-y-6">
           
+          {/* Date Range Filter */}
+          <div className="flex flex-wrap items-center gap-3 bg-muted/40 p-3 rounded-xl border border-border/80 shadow-sm">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-navy dark:text-white uppercase tracking-wider">
+              <CalendarRange className="h-4 w-4 text-gold" />
+              Période d&apos;analyse :
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <Label className="text-[10px] text-muted-foreground font-semibold">Du</Label>
+                <Input
+                  type="date"
+                  value={kpiDateFrom}
+                  onChange={(e) => setKpiDateFrom(e.target.value)}
+                  className="h-8 text-xs bg-background w-[145px] border-border/60"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Label className="text-[10px] text-muted-foreground font-semibold">Au</Label>
+                <Input
+                  type="date"
+                  value={kpiDateTo}
+                  onChange={(e) => setKpiDateTo(e.target.value)}
+                  className="h-8 text-xs bg-background w-[145px] border-border/60"
+                />
+              </div>
+              {(kpiDateFrom || kpiDateTo) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { setKpiDateFrom(''); setKpiDateTo('') }}
+                  className="h-8 text-[10px] text-muted-foreground hover:text-red-500 px-2"
+                >
+                  <XCircle className="h-3.5 w-3.5 mr-1" />
+                  Réinitialiser
+                </Button>
+              )}
+            </div>
+            {(kpiDateFrom || kpiDateTo) && (
+              <Badge className="bg-gold/10 text-gold-dark border border-gold/20 text-[10px] font-semibold ml-auto">
+                <Calendar className="h-3 w-3 mr-1" />
+                {kpiDateFrom || '...'} → {kpiDateTo || '...'}
+              </Badge>
+            )}
+          </div>
+
           {/* Financial summary metrics (Expenses context) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card className="border-border/50">
